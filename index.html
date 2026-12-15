@@ -52,6 +52,16 @@ button,input,select{font:inherit;color:inherit}
 .welcome{font:500 30px/1.15 var(--sans);letter-spacing:-.01em}
 .welcome .nm{color:var(--gold)}
 .top p{color:var(--mute);font-size:13px;margin-top:4px}
+.topr{display:flex;gap:10px;align-items:center}
+.sync{display:flex;align-items:center;gap:8px;border:0;cursor:pointer;font-size:12.5px;padding:10px 16px;border-radius:999px;background:var(--card);color:var(--ink);
+  box-shadow:inset 0 0 0 1px rgba(255,255,255,.14);white-space:nowrap;transition:box-shadow .3s,transform .3s var(--ease)}
+.sync:hover{box-shadow:inset 0 0 0 1px rgba(255,255,255,.45)}.sync:active{transform:scale(.95)}
+.sync i{width:8px;height:8px;border-radius:50%;background:var(--mute);transition:background .3s}
+.sync[data-s=ok] i{background:var(--green);box-shadow:0 0 8px var(--green)}
+.sync[data-s=saving] i{background:var(--gold);animation:blink 1s infinite}
+.sync[data-s=error] i{background:var(--red)}
+.sync[data-s=local]{display:none}
+@keyframes blink{50%{opacity:.3}}
 .date{font-size:12.5px;color:var(--ink);padding:10px 18px;border-radius:999px;background:var(--card);box-shadow:inset 0 0 0 1px rgba(255,255,255,.14);text-transform:capitalize;white-space:nowrap}
 
 /* ---------- Navigation ---------- */
@@ -234,7 +244,7 @@ dialog .glass:hover{transform:none}
   <div class="main">
     <header class="top">
       <div><h1 class="welcome"><span id="hello">Bonjour</span>, <span class="nm">Samuel</span></h1><p>Voici l'état de ton épargne</p></div>
-      <div class="date" id="today"></div>
+      <div class="topr"><button class="sync" id="sync" data-act="login" data-s="local"><i></i><span></span></button><div class="date" id="today"></div></div>
     </header>
     <main id="app"></main>
     <p class="foot">Projections indicatives. Rendement hypothétique, avant impôts et frais. Ne saisis ici que des montants, jamais de numéros de compte ou de carte.</p>
@@ -245,6 +255,8 @@ dialog .glass:hover{transform:none}
 <input type="file" id="file" accept="application/json" hidden>
 <div class="toast" id="toast"></div>
 
+<script src="vendor/supabase.js"></script>
+<script src="config.js"></script>
 <script>
 (()=>{
 'use strict';
@@ -270,7 +282,52 @@ const store={
   save(s){try{localStorage.setItem(KEY,JSON.stringify(s))}catch(e){}}
 };
 let S=store.load();
-const save=()=>store.save(S);
+
+/* ======================= SYNCHRO (Supabase) =======================
+   Une ligne par utilisateur dans la table wealth_state (voir supabase/schema.sql).
+   Le navigateur garde toujours une copie locale : l'appli marche hors ligne,
+   et les modifications non envoyées partent dès que la connexion revient. */
+const CFG=window.PW_CONFIG||{};
+const sb=(CFG.supabaseUrl&&CFG.supabaseKey&&window.supabase)?window.supabase.createClient(CFG.supabaseUrl,CFG.supabaseKey):null;
+const DIRTY=KEY+'.dirty';
+let user=null,pushT=0,edits=0;
+const save=()=>{store.save(S);if(sb&&user){edits++;localStorage.setItem(DIRTY,'1');clearTimeout(pushT);pushT=setTimeout(push,700)}};
+function setSync(st){
+  const b=$('#sync');if(!b)return;
+  const L={local:'',login:'Se connecter',ok:'Synchronisé',saving:'Synchronisation…',offline:'Hors ligne',error:'Synchro en échec'};
+  b.dataset.s=st;$('span',b).textContent=L[st];b.title=user?'Connecté : '+user.email:'';
+}
+async function push(){
+  if(!user)return;clearTimeout(pushT);
+  if(!navigator.onLine)return setSync('offline');
+  setSync('saving');const v=edits;
+  const {error}=await sb.from('wealth_state').upsert({user_id:user.id,data:S,updated_at:new Date().toISOString()});
+  if(error){console.warn(error);return setSync('error')}
+  if(v===edits)localStorage.removeItem(DIRTY);
+  setSync('ok');
+}
+async function pull(){
+  if(!user)return;
+  if(!navigator.onLine)return setSync('offline');
+  if(localStorage.getItem(DIRTY))return push();      // modifs locales pas encore envoyées : elles passent d'abord
+  const {data,error}=await sb.from('wealth_state').select('data').eq('user_id',user.id).maybeSingle();
+  if(error){console.warn(error);return setSync('error')}
+  if(!data)return push();                             // premier appareil connecté : il envoie ses données
+  const d=data.data;
+  if(d&&Array.isArray(d.envelopes)&&JSON.stringify(d)!==JSON.stringify(S)){
+    S={...defaults(),...d};store.save(S);sim=null;if(!dlg.open)render();
+  }
+  setSync('ok');
+}
+async function initSync(){
+  if(!sb)return setSync('local');
+  try{const {data}=await sb.auth.getSession();user=data.session?data.session.user:null}catch(e){user=null}
+  sb.auth.onAuthStateChange((ev,ses)=>{user=ses?ses.user:null;if(ev==='SIGNED_OUT')setSync('login')});
+  if(user)pull();else{setSync('login');actions.login()}
+  addEventListener('online',()=>user&&pull());
+  addEventListener('offline',()=>user&&setSync('offline'));
+  document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&user)pull()});
+}
 
 /* ======================= CALCULS ======================= */
 function calc(s,o={}){
@@ -382,8 +439,8 @@ function vSim(){
     <div class="glass rise flat"><div class="h2">Objectif</div><div class="sub" style="margin-bottom:18px">Le montant cible et l'échéance.</div>
       <label class="field"><span>Montant cible (€)</span><input class="in" id="goal" type="number" inputmode="decimal" min="0" step="any" value="${S.goal}"></label>
       <label class="field"><span>Échéance</span><input class="in" id="target" type="date" value="${S.target}"></label></div>
-    <div class="glass rise flat"><div class="h2">Données</div><div class="sub" style="margin-bottom:18px">Stockées sur cet appareil. La synchro ordi ↔ téléphone arrive avec Supabase.</div>
-      <div class="actions" style="margin-top:0"><button class="btn sm" data-act="export">Exporter</button><button class="btn sm" data-act="import">Importer</button><button class="btn sm" data-act="reset" style="color:var(--red)">Réinitialiser</button></div></div>
+    <div class="glass rise flat"><div class="h2">Données</div><div class="sub" style="margin-bottom:18px">${user?`Synchronisées entre tes appareils avec ${esc(user.email)}.`:sb?'Stockées sur cet appareil. Connecte-toi pour les synchroniser.':'Stockées sur cet appareil.'}</div>
+      <div class="actions" style="margin-top:0">${sb?`<button class="btn sm" data-act="login">${user?'Mon compte':'Se connecter'}</button>`:''}<button class="btn sm" data-act="export">Exporter</button><button class="btn sm" data-act="import">Importer</button><button class="btn sm" data-act="reset" style="color:var(--red)">Réinitialiser</button></div></div>
   </section>`;
 }
 function simStats(c){
@@ -492,7 +549,7 @@ const dlg=$('#dlg');
 function openDlg(title,body,onOk,okLabel='Valider'){
   dlg.innerHTML=`<form class="glass flat" method="dialog"><div class="h2" style="margin-bottom:18px">${title}</div>${body}
     <div class="dact"><button type="button" class="btn sm" data-act="close">Annuler</button><button class="btn gold sm">${okLabel}</button></div></form>`;
-  const f=$('form',dlg);f.onsubmit=e=>{e.preventDefault();onOk(new FormData(f));dlg.close()};
+  const f=$('form',dlg);f.onsubmit=async e=>{e.preventDefault();const ok=$('.btn.gold',f);ok.disabled=true;try{if(await onOk(new FormData(f))!==false)dlg.close()}finally{ok.disabled=false}};
   dlg.showModal();setTimeout(()=>{const i=$('input,select',f);i&&i.focus()},60);
 }
 dlg.addEventListener('click',e=>{if(e.target===dlg)dlg.close()});
@@ -501,6 +558,24 @@ const today=()=>{const d=new Date();return d.getFullYear()+'-'+String(d.getMonth
 
 const actions={
   goEnv:()=>go('env'),
+  login(){
+    if(!sb)return toast('Synchro non configurée');
+    if(user)return actions.account();
+    openDlg('Connexion',`<p class="sub" style="margin:-6px 0 18px">Connecte-toi pour retrouver tes données sur ton Mac et ton iPhone.</p>
+      <label class="field"><span>E-mail</span><input class="in" name="email" type="email" autocomplete="username" required></label>
+      <label class="field"><span>Mot de passe</span><input class="in" name="pw" type="password" autocomplete="current-password" required></label>`,
+      async fd=>{
+        const {data,error}=await sb.auth.signInWithPassword({email:fd.get('email').trim(),password:fd.get('pw')});
+        if(error){toast(navigator.onLine?'E-mail ou mot de passe incorrect':'Pas de connexion internet');return false}
+        user=data.user;localStorage.removeItem(DIRTY);   // à la connexion, les données du compte priment
+        await pull();render();toast('Connecté : données synchronisées');
+      },'Se connecter');
+  },
+  account(){
+    openDlg('Mon compte',`<p class="sub" style="margin:-6px 0 6px">Connecté avec <b style="color:var(--ink)">${esc(user.email)}</b>.</p>
+      <p class="sub">Tes données sont synchronisées entre tes appareils. Après déconnexion, une copie reste sur cet appareil.</p>`,
+      async()=>{await sb.auth.signOut();user=null;setSync('login');render();toast('Déconnecté')},'Se déconnecter');
+  },
   close:()=>dlg.close(),
   addEnv(){
     openDlg('Nouvelle enveloppe',`
@@ -536,7 +611,7 @@ const actions={
     a.download=`patrimoine-${today()}.json`;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);
   },
   import(){$('#file').click()},
-  reset(){if(confirm('Tout effacer sur cet appareil ?')){S=defaults();save();sim=null;render();toast('Données réinitialisées')}}
+  reset(){if(confirm(user?'Tout effacer, sur tous tes appareils ?':'Tout effacer sur cet appareil ?')){S=defaults();save();sim=null;render();toast('Données réinitialisées')}}
 };
 $('#file').addEventListener('change',async e=>{
   const f=e.target.files[0];e.target.value='';if(!f)return;
@@ -587,6 +662,7 @@ $('#today').textContent=new Date().toLocaleDateString('fr-FR',{weekday:'long',da
 let rt;addEventListener('resize',()=>{clearTimeout(rt);rt=setTimeout(()=>{movePill();const el=$('#ch');if(el&&curCalc){drawChart(el,curCalc);$$('.draw,.areafade',el).forEach(n=>{n.style.animation='none';n.style.strokeDashoffset=0;n.style.opacity=1})}},120)});
 if(document.fonts&&document.fonts.ready)document.fonts.ready.then(movePill);
 render();
+initSync();
 if('serviceWorker' in navigator&&location.protocol.startsWith('http')){
   // Nouvelle version déployée : on recharge une seule fois, automatiquement.
   const hadSW=!!navigator.serviceWorker.controller;let reloaded=false;

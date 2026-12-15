@@ -1,8 +1,8 @@
 // Service worker : l'appli s'ouvre même hors ligne, mais va toujours chercher
 // la dernière version en ligne d'abord (le cache ne sert qu'en secours).
 // Incrémente VERSION à chaque déploiement.
-const VERSION = 'pw-v4';
-const SHELL = ['./', './index.html', './manifest.webmanifest', './icon-192.png', './icon-512.png'];
+const VERSION = 'pw-v5';
+const SHELL = ['./', './index.html', './config.js', './vendor/supabase.js', './manifest.webmanifest', './icon-192.png', './icon-512.png'];
 
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(VERSION).then(c => c.addAll(SHELL.map(u => new Request(u, { cache: 'reload' })))));
@@ -21,7 +21,9 @@ self.addEventListener('activate', e => {
 self.addEventListener('fetch', e => {
   const req = e.request;
   if (req.method !== 'GET' || !req.url.startsWith('http')) return;
-  const sameOrigin = new URL(req.url).origin === self.location.origin;
+  const url = new URL(req.url), sameOrigin = url.origin === self.location.origin;
+  // Les appels à Supabase (données, connexion) ne passent jamais par le cache.
+  if (!sameOrigin && !/fonts\.(googleapis|gstatic)\.com$/.test(url.hostname)) return;
   e.respondWith(
     fetch(sameOrigin ? req.url : req, sameOrigin ? { cache: 'no-cache' } : undefined)
       .then(res => {
