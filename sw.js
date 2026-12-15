@@ -1,7 +1,7 @@
 // Service worker : l'appli s'ouvre même hors ligne, mais va toujours chercher
 // la dernière version en ligne d'abord (le cache ne sert qu'en secours).
 // Incrémente VERSION à chaque déploiement.
-const VERSION = 'pw-v5';
+const VERSION = 'pw-v6';
 const SHELL = ['./', './index.html', './config.js', './vendor/supabase.js', './manifest.webmanifest', './icon-192.png', './icon-512.png'];
 
 self.addEventListener('install', e => {
