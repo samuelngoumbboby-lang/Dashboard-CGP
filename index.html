@@ -191,6 +191,28 @@ input[type=range]::-moz-range-thumb{width:22px;height:22px;border:0;border-radiu
 .alloc i{display:block;height:100%;border-radius:99px;transition:flex .8s var(--ease)}
 .leg{display:flex;flex-wrap:wrap;gap:8px 18px;font-size:12.5px;color:var(--mute)}
 .leg i{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:7px}
+/* Répartition (donut) */
+.ptg{display:inline-flex;padding:4px;border-radius:999px;background:var(--card);box-shadow:inset 0 0 0 1px rgba(255,255,255,.14)}
+.ptg button{border:0;background:none;color:var(--mute);padding:7px 14px;border-radius:999px;font-size:12.5px;cursor:pointer;transition:color .3s,background .3s}
+.ptg button.on{color:#fff;background:linear-gradient(135deg,#c99ac2,#9d6f97)}
+.pie{display:grid;grid-template-columns:230px 1fr;gap:36px;align-items:center;margin-top:22px}
+.donutbox{position:relative;width:230px;height:230px}
+.donut{width:100%;height:100%;overflow:visible;display:block}
+.donut .seg{fill:none;cursor:pointer;transition:opacity .3s,stroke-width .35s var(--ease);animation:segin 1.4s var(--ease) both}
+@keyframes segin{from{stroke-dasharray:0 600}}
+.donut.dim .seg{opacity:.28}.donut.dim .seg.on{opacity:1;stroke-width:30}
+.dc{position:absolute;inset:0;display:grid;place-content:center;text-align:center;pointer-events:none;padding:0 50px}
+.dc b{font:600 23px/1.15 var(--sans);letter-spacing:-.03em}
+.dc small{display:block;color:var(--mute);font-size:12px;margin-top:4px;line-height:1.35}
+.plist{display:flex;flex-direction:column}
+.pr{display:grid;grid-template-columns:10px minmax(0,1fr) auto 46px;gap:12px;align-items:center;padding:11px 10px;border-top:1px solid var(--line);border-radius:12px;transition:background .3s}
+.pr:first-child{border-top-color:transparent}
+.pr.on{background:rgba(255,255,255,.05)}
+.pr i{width:10px;height:10px;border-radius:3px}
+.pr .nm{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.pr .nm small{color:var(--mute);font-size:12px;margin-left:6px}
+.pr .am{font-weight:600;letter-spacing:-.01em}.pr .pc{color:var(--mute);text-align:right;font-size:13px}
+.env .dot{width:10px;height:10px;border-radius:3px;flex:none}
+.amtrow{display:flex;align-items:baseline;gap:6px;margin:16px 0 2px}.amtrow .amt{margin:0}.amtrow span{font:600 24px var(--sans);color:var(--mute)}
 .jl{display:flex;flex-direction:column}
 .je{display:flex;align-items:center;gap:14px;padding:14px 4px;border-top:1px solid var(--line);animation:rise .6s var(--ease) both}
 .je:first-child{border-top:0}
@@ -214,7 +236,7 @@ dialog .glass:hover{transform:none}
 
 /* ---------- Adaptation aux écrans ---------- */
 @media(max-width:1080px){.frame{grid-template-columns:200px 1fr;margin:16px}.kpis{grid-template-columns:1fr 1fr}}
-@media(max-width:860px){.two,.two.wide{grid-template-columns:1fr}.hero{grid-template-columns:1fr;padding:26px}.ringbox{width:180px;height:180px}}
+@media(max-width:860px){.pie{grid-template-columns:1fr;gap:18px;justify-items:center}.plist{width:100%}.two,.two.wide{grid-template-columns:1fr}.hero{grid-template-columns:1fr;padding:26px}.ringbox{width:180px;height:180px}}
 @media(max-width:720px){
   .frame{display:block;margin:0;padding:calc(14px + env(safe-area-inset-top)) 14px calc(118px + env(safe-area-inset-bottom));border-radius:0;border:0;background:none;box-shadow:none;-webkit-backdrop-filter:none;backdrop-filter:none}
   .side{position:static;min-height:0;background:none;border:0;padding:4px 0 0}
@@ -273,7 +295,8 @@ const monthYear=d=>d.toLocaleDateString('fr-FR',{month:'long',year:'numeric'});
 const clamp=(v,a,b)=>Math.min(b,Math.max(a,v));
 const reduce=matchMedia('(prefers-reduced-motion: reduce)').matches;
 const TYPES=['Livret','PEA','CTO','Assurance-vie','Cash','Autre'];
-const COLORS=['#d9a9d3','#f4f1f5','#8fa3c9','#6fdc8c','#e8a77a','#8e8592'];
+// Palette catégorielle validée (fond #0b0a0c) : ordre fixe, jamais recyclé ; au-delà de 6, regroupé dans « Autres ».
+const COLORS=['#b866ad','#338ced','#e76624','#00a888','#d28e05','#9887ef'], OTHER='#6d6570';
 
 /* ======================= STORAGE =======================
    Une seule couche d'accès aux données. Pour la synchro multi-appareils,
@@ -400,23 +423,60 @@ function vTraj(){
   </section>`;
 }
 
-function vEnv(){
+let pieMode='env', curPie=null;
+const envColor=i=>S.envelopes.length>6&&i>=5?OTHER:COLORS[i];
+function pieData(){
   const total=S.envelopes.reduce((a,e)=>a+(+e.amount||0),0);
-  const alloc=S.envelopes.filter(e=>e.amount>0).map((e,i)=>`<i style="flex:${e.amount};background:${COLORS[S.envelopes.indexOf(e)%COLORS.length]}" title="${esc(e.name)}"></i>`).join('');
-  const leg=S.envelopes.map((e,i)=>`<span><i style="background:${COLORS[i%COLORS.length]}"></i>${esc(e.name)} · ${total?pct(e.amount/total*100,0):'0 %'}</span>`).join('');
+  let items;
+  if(pieMode==='type'){
+    items=TYPES.map((t,i)=>({k:'t'+i,name:t,sub:'',amount:S.envelopes.filter(e=>e.type===t).reduce((a,e)=>a+(+e.amount||0),0),color:COLORS[i]})).filter(x=>x.amount>0);
+  }else{
+    items=S.envelopes.map((e,i)=>({k:e.id,name:e.name,sub:e.type,amount:+e.amount||0,color:envColor(i)}));
+    if(items.length>6){const rest=items.slice(5);items=items.slice(0,5).concat({k:'other',name:'Autres',sub:rest.length+' enveloppes',amount:rest.reduce((a,x)=>a+x.amount,0),color:OTHER})}
+  }
+  return {total,items};
+}
+function donutSVG(d){
+  const R=80,SW=24,C=2*Math.PI*R,live=d.items.filter(x=>x.amount>0),G=live.length>1?2.5:0;
+  let acc=0;
+  const segs=live.map(x=>{const len=x.amount/d.total*C,
+    el=`<circle class="seg" data-k="${esc(x.k)}" cx="100" cy="100" r="${R}" stroke="${x.color}" stroke-width="${SW}" stroke-dasharray="${Math.max(.5,len-G).toFixed(2)} ${C.toFixed(2)}" stroke-dashoffset="${(-acc).toFixed(2)}"><title>${esc(x.name)} : ${eur(x.amount)}</title></circle>`;
+    acc+=len;return el}).join('');
+  return `<svg class="donut" viewBox="0 0 200 200" role="img" aria-label="Répartition du patrimoine">
+    <circle cx="100" cy="100" r="${R}" fill="none" stroke="rgba(255,255,255,.06)" stroke-width="${SW}"/>
+    <g transform="rotate(-90 100 100)">${segs}</g></svg>`;
+}
+function pieHL(k){
+  const box=$('.donut',app);if(!box||!curPie)return;
+  const x=k&&curPie.items.find(i=>i.k===k);
+  box.classList.toggle('dim',!!x);
+  $$('.seg',box).forEach(c=>c.classList.toggle('on',!!x&&c.dataset.k===k));
+  $$('.pr',app).forEach(r=>r.classList.toggle('on',!!x&&r.dataset.k===k));
+  $('#dcv').textContent=eur(x?x.amount:curPie.total);
+  $('#dcl').textContent=x?`${x.name} · ${curPie.total?pct(x.amount/curPie.total*100,0):'0 %'}`:'Total';
+}
+function vEnv(){
+  const d=curPie=pieData(), total=d.total;
+  const rows=d.items.map(x=>`<div class="pr" data-k="${esc(x.k)}"><i style="background:${x.color}"></i>
+      <span class="nm">${esc(x.name)}${x.sub?`<small>${esc(x.sub)}</small>`:''}</span>
+      <span class="am">${eur(x.amount)}</span><span class="pc">${total?pct(x.amount/total*100,0):'0 %'}</span></div>`).join('');
   return `
   <section class="glass rise flat">
     <div class="chead"><div><div class="eyebrow">Total des enveloppes</div><div class="h2" style="font:600 40px var(--sans);letter-spacing:-.035em;margin-top:10px" data-count="${total}" data-fmt="eur">${eur(total)}</div></div>
       <button class="btn gold" data-act="addEnv">Nouvelle enveloppe</button></div>
-    <div class="alloc">${alloc||'<i style="flex:1;background:rgba(255,255,255,.07)"></i>'}</div><div class="leg">${leg}</div>
+    <div class="chead" style="margin:22px 0 0;align-items:center"><div class="h2">Répartition</div>
+      <div class="ptg"><button class="${pieMode==='env'?'on':''}" data-act="pieMode" data-m="env">Par enveloppe</button><button class="${pieMode==='type'?'on':''}" data-act="pieMode" data-m="type">Par type</button></div></div>
+    ${total>0?`<div class="pie">
+      <div class="donutbox">${donutSVG(d)}<div class="dc"><b id="dcv">${eur(total)}</b><small id="dcl">Total</small></div></div>
+      <div class="plist">${rows}</div></div>`:'<div class="empty">Saisis un montant dans une enveloppe pour voir la répartition.</div>'}
   </section>
   <section class="envs">
   ${S.envelopes.map((e,i)=>`
     <div class="glass env rise" data-id="${e.id}">
-      <div class="row"><input class="name" data-f="name" value="${esc(e.name)}" aria-label="Nom" maxlength="40">
+      <div class="row"><i class="dot" style="background:${envColor(i)}"></i><input class="name" data-f="name" value="${esc(e.name)}" aria-label="Nom" maxlength="40">
         <button class="ico" data-act="delEnv" aria-label="Supprimer">${ICON_T}</button></div>
       <div style="margin-top:8px"><span class="chip"><select data-f="type" aria-label="Type">${TYPES.map(t=>`<option${t===e.type?' selected':''}>${t}</option>`).join('')}</select></span></div>
-      <input class="amt" data-f="amount" type="number" inputmode="decimal" min="0" step="any" value="${e.amount}" aria-label="Montant">
+      <div class="amtrow"><input class="amt" data-f="amount" type="number" inputmode="decimal" min="0" step="any" value="${e.amount}" style="width:${Math.max(2,String(e.amount).length)+.25}ch" aria-label="Montant en euros"><span>€</span></div>
       <div class="sub" style="margin-top:0">${total?pct(e.amount/total*100,0):'0 %'} du total</div>
     </div>`).join('')}
   </section>`;
@@ -562,6 +622,7 @@ const today=()=>{const d=new Date();return d.getFullYear()+'-'+String(d.getMonth
 
 const actions={
   goEnv:()=>go('env'),
+  pieMode(el){pieMode=el.dataset.m;render()},
   login(){
     if(!sb)return toast('Synchro non configurée');
     if(user)return actions.account();
@@ -632,12 +693,13 @@ document.addEventListener('change',e=>{
   const t=e.target,card=t.closest('.env');
   if(card&&t.dataset.f){const env=S.envelopes.find(x=>x.id===card.dataset.id);if(!env)return;
     if(t.dataset.f==='amount')env.amount=Math.max(0,+t.value||0);else env[t.dataset.f]=t.value.trim()||env[t.dataset.f];
-    save();if(t.dataset.f==='amount')render();return}
+    save();render();return}
   if(t.id==='goal'){S.goal=Math.max(1,+t.value||S.goal);save();updateSim()}
   if(t.id==='target'&&t.value){S.target=t.value;save();updateSim()}
 });
 document.addEventListener('input',e=>{
   const t=e.target;
+  if(t.classList.contains('amt'))t.style.width=(Math.max(2,t.value.length)+.25)+'ch';
   if(t.id==='sm'||t.id==='sr'){sim.monthly=+$('#sm').value;sim.rate=+$('#sr').value;t.style.setProperty('--p',(t.value-t.min)/(t.max-t.min)*100+'%');updateSim()}
 });
 
@@ -658,6 +720,8 @@ function spot(e){
     if(b){const r=b.getBoundingClientRect();b.style.setProperty('--bx',((e.clientX-r.left-r.width/2)*.12).toFixed(1));b.style.setProperty('--by',((e.clientY-r.top-r.height/2)*.22).toFixed(1))}
   }
 }
+// Survol du donut ou de la liste : met la part en avant (au toucher sur mobile)
+document.addEventListener('pointerover',e=>{if(tab!=='env'||!curPie)return;const t=e.target.closest&&e.target.closest('.pie [data-k]');pieHL(t?t.dataset.k:null)});
 document.addEventListener('pointerout',e=>{const b=e.target.closest&&e.target.closest('.btn');if(b&&!b.contains(e.relatedTarget)){b.style.setProperty('--bx',0);b.style.setProperty('--by',0)}});
 
 /* ======================= INIT ======================= */
