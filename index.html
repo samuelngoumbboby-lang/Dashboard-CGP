@@ -25,6 +25,9 @@
 html{color-scheme:dark}
 body{font-family:var(--sans);color:var(--ink);background:var(--bg);min-height:100dvh;overflow-x:hidden;-webkit-font-smoothing:antialiased;font-variant-numeric:tabular-nums}
 button,input,select{font:inherit;color:inherit}
+/* Pas de flèches +/- sur les champs de montant : elles masquaient les chiffres */
+input[type=number]{-moz-appearance:textfield;appearance:textfield}
+input[type=number]::-webkit-inner-spin-button,input[type=number]::-webkit-outer-spin-button{-webkit-appearance:none;margin:0}
 
 /* ---------- Fond + lumière qui suit le curseur ---------- */
 .bg{position:fixed;inset:0;z-index:-2;background:
@@ -476,7 +479,7 @@ function vEnv(){
       <div class="row"><i class="dot" style="background:${envColor(i)}"></i><input class="name" data-f="name" value="${esc(e.name)}" aria-label="Nom" maxlength="40">
         <button class="ico" data-act="delEnv" aria-label="Supprimer">${ICON_T}</button></div>
       <div style="margin-top:8px"><span class="chip"><select data-f="type" aria-label="Type">${TYPES.map(t=>`<option${t===e.type?' selected':''}>${t}</option>`).join('')}</select></span></div>
-      <div class="amtrow"><input class="amt" data-f="amount" type="number" inputmode="decimal" min="0" step="any" value="${e.amount}" style="width:${Math.max(2,String(e.amount).length)+.25}ch" aria-label="Montant en euros"><span>€</span></div>
+      <div class="amtrow"><input class="amt" data-f="amount" type="number" inputmode="decimal" min="0" step="any" value="${e.amount}" style="width:${Math.max(2,String(e.amount).length)+.1}ch" aria-label="Montant en euros"><span>€</span></div>
       <div class="sub" style="margin-top:0">${total?pct(e.amount/total*100,0):'0 %'} du total</div>
     </div>`).join('')}
   </section>`;
@@ -699,7 +702,7 @@ document.addEventListener('change',e=>{
 });
 document.addEventListener('input',e=>{
   const t=e.target;
-  if(t.classList.contains('amt'))t.style.width=(Math.max(2,t.value.length)+.25)+'ch';
+  if(t.classList.contains('amt'))t.style.width=(Math.max(2,t.value.length)+.1)+'ch';
   if(t.id==='sm'||t.id==='sr'){sim.monthly=+$('#sm').value;sim.rate=+$('#sr').value;t.style.setProperty('--p',(t.value-t.min)/(t.max-t.min)*100+'%');updateSim()}
 });
 
