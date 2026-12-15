@@ -587,7 +587,12 @@ $('#today').textContent=new Date().toLocaleDateString('fr-FR',{weekday:'long',da
 let rt;addEventListener('resize',()=>{clearTimeout(rt);rt=setTimeout(()=>{movePill();const el=$('#ch');if(el&&curCalc){drawChart(el,curCalc);$$('.draw,.areafade',el).forEach(n=>{n.style.animation='none';n.style.strokeDashoffset=0;n.style.opacity=1})}},120)});
 if(document.fonts&&document.fonts.ready)document.fonts.ready.then(movePill);
 render();
-if('serviceWorker' in navigator&&location.protocol.startsWith('http'))navigator.serviceWorker.register('./sw.js').catch(()=>{});
+if('serviceWorker' in navigator&&location.protocol.startsWith('http')){
+  // Nouvelle version déployée : on recharge une seule fois, automatiquement.
+  const hadSW=!!navigator.serviceWorker.controller;let reloaded=false;
+  navigator.serviceWorker.addEventListener('controllerchange',()=>{if(hadSW&&!reloaded){reloaded=true;location.reload()}});
+  navigator.serviceWorker.register('./sw.js',{updateViaCache:'none'}).then(r=>{r.update();document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')r.update()})}).catch(()=>{});
+}
 })();
 </script>
 </body>
