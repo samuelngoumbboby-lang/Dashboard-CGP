@@ -1,6 +1,6 @@
 // Service worker minimal : l'appli s'ouvre même hors ligne.
 // Incrémente VERSION à chaque déploiement pour forcer la mise à jour du cache.
-const VERSION = 'pw-v2';
+const VERSION = 'pw-v3';
 const SHELL = ['./', './index.html', './manifest.webmanifest', './icon-192.png', './icon-512.png'];
 
 self.addEventListener('install', e => {
